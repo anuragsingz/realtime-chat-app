@@ -23,6 +23,7 @@ import {
 import { Avatar } from "../components/Avatar";
 import { EmojiPicker } from "../components/EmojiPicker";
 import { GroupInfoModal } from "../components/GroupInfoModal";
+import { InstallButton } from "../components/InstallButton";
 import { NewChatModal } from "../components/NewChatModal";
 import { ProfileModal } from "../components/ProfileModal";
 import { useAuth } from "../context/AuthContext";
@@ -370,6 +371,7 @@ export function ChatPage() {
             </div>
           </div>
           <div className="flex items-center gap-1">
+            <InstallButton compact />
             <button
               onClick={() => setNewChatOpen(true)}
               className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-brand-600 dark:hover:bg-slate-800"

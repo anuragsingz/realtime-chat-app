@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { MessageSquare, Moon, Sun } from "lucide-react";
+import { InstallButton } from "../components/InstallButton";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import { useToast } from "../context/ToastContext";
@@ -98,6 +99,9 @@ export function LoginPage() {
             Create an account
           </Link>
         </p>
+        <div className="mt-4">
+          <InstallButton />
+        </div>
       </div>
     </div>
   );
