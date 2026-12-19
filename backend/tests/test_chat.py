@@ -256,3 +256,116 @@ def test_realtime_websocket_two_users(client: TestClient) -> None:
             read_ev = ws_a.receive_json()
             assert read_ev["event"] == "receipt.read"
             assert msg_id in read_ev["data"]["message_ids"]
+
+
+def test_webrtc_call_signaling_and_authorization(client: TestClient) -> None:
+    alice = register_user(client, "alice_call", "acall@example.com", "Alice Call")
+    bob = register_user(client, "bob_call", "bcall@example.com", "Bob Call")
+    eve = register_user(client, "eve_call", "ecall@example.com", "Eve Call")
+    a_hdr = {"Authorization": f"Bearer {alice['access_token']}"}
+
+    dm = client.post("/api/v1/conversations/direct", headers=a_hdr, json={"user_id": bob["user"]["id"]})
+    conv_id = dm.json()["id"]
+
+    with client.websocket_connect(f"/ws?token={alice['access_token']}") as ws_a:
+        with client.websocket_connect(f"/ws?token={bob['access_token']}") as ws_b:
+            # Consume Bob's online presence update on Alice's socket
+            pres = ws_a.receive_json()
+            assert pres["event"] == "presence.update"
+
+            # Alice sends video call offer to Bob
+            fake_offer = {"type": "offer", "sdp": "v=0\r\no=- 123 2 IN IP4 127.0.0.1\r\n"}
+            ws_a.send_json(
+                {
+                    "event": "call.offer",
+                    "data": {
+                        "conversation_id": conv_id,
+                        "to_user_id": bob["user"]["id"],
+                        "call_type": "video",
+                        "sdp": fake_offer,
+                    },
+                }
+            )
+            offer_ev = ws_b.receive_json()
+            assert offer_ev["event"] == "call.offer"
+            assert offer_ev["data"]["conversation_id"] == conv_id
+            assert offer_ev["data"]["from_user_id"] == alice["user"]["id"]
+            assert offer_ev["data"]["from_user_name"] == "Alice Call"
+            assert offer_ev["data"]["call_type"] == "video"
+            assert offer_ev["data"]["sdp"] == fake_offer
+
+            # Bob answers
+            fake_answer = {"type": "answer", "sdp": "v=0\r\no=- 456 2 IN IP4 127.0.0.1\r\n"}
+            ws_b.send_json(
+                {
+                    "event": "call.answer",
+                    "data": {
+                        "conversation_id": conv_id,
+                        "to_user_id": alice["user"]["id"],
+                        "sdp": fake_answer,
+                    },
+                }
+            )
+            ans_ev = ws_a.receive_json()
+            assert ans_ev["event"] == "call.answer"
+            assert ans_ev["data"]["from_user_id"] == bob["user"]["id"]
+            assert ans_ev["data"]["sdp"] == fake_answer
+
+            # ICE candidate exchange
+            fake_ice = {"candidate": "candidate:1 1 UDP 2122252543 192.0.2.1 54400 typ host", "sdpMid": "0"}
+            ws_a.send_json(
+                {
+                    "event": "call.ice",
+                    "data": {
+                        "conversation_id": conv_id,
+                        "to_user_id": bob["user"]["id"],
+                        "candidate": fake_ice,
+                    },
+                }
+            )
+            ice_ev = ws_b.receive_json()
+            assert ice_ev["event"] == "call.ice"
+            assert ice_ev["data"]["candidate"] == fake_ice
+
+            # Bob ends the call
+            ws_b.send_json(
+                {
+                    "event": "call.end",
+                    "data": {"conversation_id": conv_id, "to_user_id": alice["user"]["id"]},
+                }
+            )
+            end_ev = ws_a.receive_json()
+            assert end_ev["event"] == "call.end"
+            assert end_ev["data"]["from_user_id"] == bob["user"]["id"]
+
+            # Reject signaling works as well
+            ws_a.send_json(
+                {
+                    "event": "call.reject",
+                    "data": {
+                        "conversation_id": conv_id,
+                        "to_user_id": bob["user"]["id"],
+                        "reason": "busy",
+                    },
+                }
+            )
+            rej_ev = ws_b.receive_json()
+            assert rej_ev["event"] == "call.reject"
+            assert rej_ev["data"]["reason"] == "busy"
+
+        # Outsider Eve cannot signal into Alice & Bob's DM
+        with client.websocket_connect(f"/ws?token={eve['access_token']}") as ws_e:
+            ws_e.send_json(
+                {
+                    "event": "call.offer",
+                    "data": {
+                        "conversation_id": conv_id,
+                        "to_user_id": alice["user"]["id"],
+                        "call_type": "audio",
+                        "sdp": {"type": "offer", "sdp": "v=0"},
+                    },
+                }
+            )
+            err_ev = ws_e.receive_json()
+            assert err_ev["event"] == "error"
+            assert err_ev["data"]["code"] == "FORBIDDEN"

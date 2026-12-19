@@ -27,6 +27,7 @@ async def websocket_endpoint(ws: WebSocket, token: str = Query(default="")) -> N
     - message.send -> persists to DB BEFORE broadcasting to conversation participants
     - typing.start / typing.stop -> ephemeral broadcast to other participants
     - receipt.delivered / receipt.read -> persists receipt & notifies sender
+    - call.offer / call.answer / call.ice / call.reject / call.end -> WebRTC signaling
     """
     if not token:
         await ws.close(code=4401, reason="Missing access token")
@@ -159,6 +160,34 @@ async def websocket_endpoint(ws: WebSocket, token: str = Query(default="")) -> N
                                     "last_read_message_id": last_id,
                                 },
                             },
+                        )
+
+                elif event in ("call.offer", "call.answer", "call.ice", "call.reject", "call.end"):
+                    conv_id = int(data["conversation_id"])
+                    svc.ensure_member(conv_id, user_id)
+                    to_user_id = data.get("to_user_id")
+                    if to_user_id is not None:
+                        target_ids = [int(to_user_id)]
+                        # Verify target is actually in the conversation
+                        member_ids = set(svc.repo.get_participant_ids(conv_id))
+                        target_ids = [uid for uid in target_ids if uid in member_ids and uid != user_id]
+                    else:
+                        target_ids = [uid for uid in svc.repo.get_participant_ids(conv_id) if uid != user_id]
+
+                    if target_ids:
+                        caller = db.get(User, user_id)
+                        forward_payload: dict = {
+                            "conversation_id": conv_id,
+                            "from_user_id": user_id,
+                            "from_user_name": caller.display_name if caller else "User",
+                            "from_avatar_url": caller.avatar_url if caller else None,
+                        }
+                        for field in ("call_type", "sdp", "candidate", "reason"):
+                            if field in data:
+                                forward_payload[field] = data[field]
+                        await ws_manager.send_to_users(
+                            target_ids,
+                            {"event": event, "data": forward_payload},
                         )
 
                 else:

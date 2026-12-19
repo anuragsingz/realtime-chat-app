@@ -10,6 +10,7 @@ import {
   Moon,
   Paperclip,
   Pencil,
+  Phone,
   Reply,
   Search,
   Send,
@@ -18,9 +19,11 @@ import {
   Sun,
   Trash2,
   Users,
+  Video,
   X,
 } from "lucide-react";
 import { Avatar } from "../components/Avatar";
+import { CallModal } from "../components/CallModal";
 import { EmojiPicker } from "../components/EmojiPicker";
 import { GroupInfoModal } from "../components/GroupInfoModal";
 import { InstallButton } from "../components/InstallButton";
@@ -30,6 +33,7 @@ import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import { useToast } from "../context/ToastContext";
 import { useChatWebSocket } from "../hooks/useChatWebSocket";
+import { useWebRTCCall } from "../hooks/useWebRTCCall";
 import { getErrorMessage } from "../services/api";
 import { chatApi } from "../services/chatApi";
 import type { Attachment, Conversation, Message, WsEnvelope } from "../types/chat";
@@ -139,10 +143,34 @@ export function ChatPage() {
   }, [activeId, loadMessages]);
 
   const wsSendRef = useRef<(event: string, data: Record<string, unknown>) => boolean>(() => false);
+  const callSignalRef = useRef<(env: WsEnvelope) => Promise<void> | void>(() => {});
+
+  const {
+    call: activeCall,
+    localStream,
+    remoteStream,
+    startCall,
+    acceptCall,
+    rejectCall,
+    endCall,
+    toggleMute,
+    toggleCamera,
+    handleCallSignal,
+  } = useWebRTCCall({
+    sendWs: (event, data) => wsSendRef.current(event, data),
+    onError: (msg) => toast.error(msg),
+    onInfo: (msg) => toast.success(msg),
+  });
+  callSignalRef.current = handleCallSignal;
 
   const handleWsEvent = useCallback(
     (env: WsEnvelope) => {
       const { event, data } = env;
+
+      if (event.startsWith("call.")) {
+        void callSignalRef.current(env);
+        return;
+      }
 
       if (event === "message.new") {
         const msg = data as unknown as Message;
@@ -534,6 +562,26 @@ export function ChatPage() {
                 </div>
               </div>
               <div className="flex items-center gap-1">
+                {activeConv.type === "direct" && activeOther && (
+                  <>
+                    <button
+                      onClick={() => startCall(activeConv.id, activeOther, "audio")}
+                      className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-emerald-600 dark:hover:bg-slate-800"
+                      title="Voice call"
+                      aria-label="Start voice call"
+                    >
+                      <Phone className="h-4 w-4" />
+                    </button>
+                    <button
+                      onClick={() => startCall(activeConv.id, activeOther, "video")}
+                      className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-brand-600 dark:hover:bg-slate-800"
+                      title="Video call"
+                      aria-label="Start video call"
+                    >
+                      <Video className="h-4 w-4" />
+                    </button>
+                  </>
+                )}
                 <button
                   onClick={() => setMsgSearchOpen((v) => !v)}
                   className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
@@ -856,6 +904,17 @@ export function ChatPage() {
       />
 
       <ProfileModal open={profileOpen} onClose={() => setProfileOpen(false)} />
+
+      <CallModal
+        call={activeCall}
+        localStream={localStream}
+        remoteStream={remoteStream}
+        onAccept={acceptCall}
+        onReject={rejectCall}
+        onEnd={endCall}
+        onToggleMute={toggleMute}
+        onToggleCamera={toggleCamera}
+      />
     </div>
   );
 }
