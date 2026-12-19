@@ -1,0 +1,25 @@
+version: "1"
+
+services:
+  - type: web
+    name: pulsechat-api
+    runtime: docker
+    rootDir: backend
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: JWT_REFRESH_SECRET_KEY
+        generateValue: true
+      - key: TRUST_PROXY_HEADERS
+        value: "true"
+      # Set REDIS_ENABLED=true and add REDIS_URL + DATABASE_URL for multi-replica scaling
+      - key: REDIS_ENABLED
+        value: "false"
+      - key: PUBLIC_BASE_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
